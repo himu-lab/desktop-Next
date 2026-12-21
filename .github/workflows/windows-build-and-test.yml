@@ -127,6 +127,16 @@ jobs:
         run: |
           $sysPython = "$env:pythonLocation\python.exe"
           
+          # Fix the upstream Nextcloud bug by injecting 'import os' into the blueprint
+          $blueprintFile = "${{ github.workspace }}\${{ env.CRAFT_TARGET }}\etc\blueprints\locations\craft-blueprints-nextcloud\nextcloud-client\nextcloud-client.py"
+          if (Test-Path $blueprintFile) {
+              $content = Get-Content $blueprintFile -Raw
+              if (-not ($content -match '^import os')) {
+                  Set-Content -Path $blueprintFile -Value ("import os`r`n" + $content)
+                  Write-Host "Successfully patched blueprint with 'import os'"
+              }
+          }
+
           function craft() {
               & "$sysPython" "${{ env.CRAFT_MASTER_LOCATION }}\CraftMaster.py" --config "${{ env.CRAFT_MASTER_CONFIG }}" --target ${{ env.CRAFT_TARGET }} -c $args
               if($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
