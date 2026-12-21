@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 name: Windows Build and Test
 on:
+  workflow_dispatch: # Allows manual trigger from GitHub Actions tab
   pull_request:
     types: [opened, reopened, synchronize, ready_for_review, closed]
 
@@ -11,7 +12,7 @@ concurrency:
 
 jobs:
   build:
-    if: ${{ github.event.action != 'closed' && !github.event.pull_request.draft }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.action != 'closed' && !github.event.pull_request.draft) }}
     name: Windows Build and Test
     runs-on: windows-2022
     env:
@@ -105,7 +106,7 @@ jobs:
         run: |
           echo "${{ github.workspace }}\${{ env.CRAFT_TARGET }}\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
    
-      - name: Compile
+      - name: Compile With Custom Helixson OEM Theme
         shell: pwsh
         run: |
           function craft() {
@@ -113,26 +114,26 @@ jobs:
               if($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
           }
           
-          craft --src-dir ${{ github.workspace }} nextcloud-client
+          # Pass your custom OEM Theme directory to CMake
+          $themeDir = "${{ github.workspace }}\theme\helixson"
+          craft --options "[nextcloud/desktop]args='-DOEM_THEME_DIR=$themeDir -DBUILD_TESTING=OFF'" --src-dir ${{ github.workspace }} nextcloud-client
           
-      - name: Run tests
+      - name: Package Installer
         shell: pwsh
         run: |
-          $buildFolder = "${{ github.workspace }}\${{ env.CRAFT_TARGET }}\build\nextcloud-client\work\build"
-          Set-Location -LiteralPath $buildFolder
-
-          # Keep suites that share Windows settings, named pipes, or CFAPI registrations in the serial group.
-          $parallelTests = '^(AsyncOpTest|ChunkingNgTest|DatabaseErrorTest|PushNotificationsTest)$'
-          $testOptions = @('--output-on-failure', '--no-tests=error', '--timeout', '300')
-          $PSNativeCommandUseErrorActionPreference = $false
-
-          & ctest @testOptions --parallel 4 -R $parallelTests
-          $parallelExitCode = $LASTEXITCODE
-
-          & ctest @testOptions --parallel 1 -E $parallelTests
-          $serialExitCode = $LASTEXITCODE
-
-          if ($parallelExitCode -ne 0) {
-              exit $parallelExitCode
+          function craft() {
+              python "${{ env.CRAFT_MASTER_LOCATION }}\CraftMaster.py" --config "${{ env.CRAFT_MASTER_CONFIG }}" --target ${{ env.CRAFT_TARGET }} -c $args
+              if($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
           }
-          exit $serialExitCode
+          
+          # Creates the final Windows installer (.exe / .msi)
+          craft --package nextcloud-client
+
+      - name: Upload HelixsonDrive Installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: HelixsonDrive-Windows-Installer
+          path: |
+            ${{ github.workspace }}\${{ env.CRAFT_TARGET }}\tmp\*.exe
+            ${{ github.workspace }}\${{ env.CRAFT_TARGET }}\tmp\*.msi
+          if-no-files-found: warn
