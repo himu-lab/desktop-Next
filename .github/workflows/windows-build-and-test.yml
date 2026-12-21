@@ -105,28 +105,33 @@ jobs:
         shell: pwsh
         run: |
           echo "${{ github.workspace }}\${{ env.CRAFT_TARGET }}\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-   
+
       - name: Compile With Custom Helixson OEM Theme
         shell: pwsh
         run: |
+          # Use system python explicitly to avoid the Craft Python conflict
+          $sysPython = "$env:pythonLocation\python.exe"
+          
+          # Convert Windows path backslashes to forward slashes for CMake
+          $themeDir = "${{ github.workspace }}\theme\helixson" -replace '\\', '/'
+          
           function craft() {
-              python "${{ env.CRAFT_MASTER_LOCATION }}\CraftMaster.py" --config "${{ env.CRAFT_MASTER_CONFIG }}" --target ${{ env.CRAFT_TARGET }} -c $args
+              & "$sysPython" "${{ env.CRAFT_MASTER_LOCATION }}\CraftMaster.py" --config "${{ env.CRAFT_MASTER_CONFIG }}" --target ${{ env.CRAFT_TARGET }} -c $args
               if($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
           }
           
-          # Pass your custom OEM Theme directory to CMake
-          $themeDir = "${{ github.workspace }}\theme\helixson"
-          craft --options "[nextcloud/desktop]args='-DOEM_THEME_DIR=$themeDir -DBUILD_TESTING=OFF'" --src-dir ${{ github.workspace }} nextcloud-client
-          
+          craft --options "[nextcloud/desktop]args=-DOEM_THEME_DIR=""$themeDir"" -DBUILD_TESTING=OFF" --src-dir "${{ github.workspace }}" nextcloud-client
+
       - name: Package Installer
         shell: pwsh
         run: |
+          $sysPython = "$env:pythonLocation\python.exe"
+          
           function craft() {
-              python "${{ env.CRAFT_MASTER_LOCATION }}\CraftMaster.py" --config "${{ env.CRAFT_MASTER_CONFIG }}" --target ${{ env.CRAFT_TARGET }} -c $args
+              & "$sysPython" "${{ env.CRAFT_MASTER_LOCATION }}\CraftMaster.py" --config "${{ env.CRAFT_MASTER_CONFIG }}" --target ${{ env.CRAFT_TARGET }} -c $args
               if($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
           }
           
-          # Creates the final Windows installer (.exe / .msi)
           craft --package nextcloud-client
 
       - name: Upload HelixsonDrive Installer
