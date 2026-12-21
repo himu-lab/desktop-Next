@@ -126,14 +126,23 @@ jobs:
         shell: pwsh
         run: |
           $sysPython = "$env:pythonLocation\python.exe"
-          
-          # Fix the upstream Nextcloud bug by injecting 'import os' into the blueprint
-          $blueprintFile = "${{ github.workspace }}\${{ env.CRAFT_TARGET }}\etc\blueprints\locations\craft-blueprints-nextcloud\nextcloud-client\nextcloud-client.py"
-          if (Test-Path $blueprintFile) {
-              $content = Get-Content $blueprintFile -Raw
-              if (-not ($content -match '^import os')) {
-                  Set-Content -Path $blueprintFile -Value ("import os`r`n" + $content)
-                  Write-Host "Successfully patched blueprint with 'import os'"
+
+          # 1. Inject 'import os' into Python's global site-packages so it is ALWAYS loaded
+          $sitePackages = & "$sysPython" -c "import site; print(site.getsitepackages()[0])"
+          $siteCustomizeFile = Join-Path $sitePackages "sitecustomize.py"
+          Set-Content -Path $siteCustomizeFile -Value @"
+          import builtins
+          import os
+          builtins.os = os
+          "@
+          Write-Host "Injected global 'os' module into Python at: $siteCustomizeFile"
+
+          # 2. Also patch the blueprint file directly
+          Get-ChildItem -Path "${{ github.workspace }}\${{ env.CRAFT_TARGET }}" -Filter "nextcloud-client.py" -Recurse | ForEach-Object {
+              $content = Get-Content $_.FullName -Raw
+              if ($content -notmatch 'import os') {
+                  Set-Content -Path $_.FullName -Value ("import os`r`n" + $content)
+                  Write-Host "Patched $($_.FullName)"
               }
           }
 
